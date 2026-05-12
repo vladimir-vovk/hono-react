@@ -1,0 +1,11 @@
+.git
+.github
+.env
+.vscode
+node_modules
+dist
+build
+web/node_modules
+web/dist
+scripts
+docker-compose.yaml
