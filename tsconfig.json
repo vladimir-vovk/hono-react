@@ -31,7 +31,10 @@
     "paths": {
       "s/*": ["./server/*"],
       "w/*": ["./web/*"]
-    }
+    },
+
+    // Share code with the web
+    "composite": true
   },
   "exclude": ["node_modules", "web", "server/dist"]
 }

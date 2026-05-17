@@ -19,8 +19,6 @@ const db: Expence[] = [
 ]
 
 export const expencesRoute = new Hono()
-
-expencesRoute
   .get('/', (c) => {
     return c.json({ expences: db })
   })
@@ -55,4 +53,11 @@ expencesRoute
 
     const expence = db.splice(index, 1)[0]
     return c.json({ expence })
+  })
+  .get('total-spent', (c) => {
+    const amount = db.reduce((acc, item) => {
+      return acc + item.amount
+    }, 0)
+
+    return c.json({ amount })
   })

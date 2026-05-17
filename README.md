@@ -445,6 +445,11 @@ To be able to serve our frontend app with our backend service we need to update 
 import { serveStatic } from 'hono/bun'
 
 ...
+// We have the api handlers above.
+// If none of them matched return "not found".
+app.get('/api/*', (c) => c.notFound())
+
+// Serve static if it's not related to api.
 app.get('*', serveStatic({ root: './web/dist/' }))
 app.get('*', serveStatic({ path: './web/dist/index.html' }))
 ```
@@ -456,6 +461,33 @@ app.get('*', serveStatic({ path: './web/dist/index.html' }))
 ```
 
 ## Deploy on VPS
+
+Add a Dockerfile.
+
+```
+FROM oven/bun:1 AS base
+WORKDIR /app
+ENV NODE_ENV="production"
+
+FROM base AS build
+COPY package.json bun.lock ./
+COPY web/package.json web/bun.lock ./web/
+RUN bun install
+WORKDIR /app/web
+RUN bun install
+WORKDIR /app
+COPY . .
+RUN bun run build
+
+FROM oven/bun:1 AS release
+WORKDIR /app
+COPY --from=build /app/server/dist ./server/dist
+COPY --from=build /app/web/dist ./web/dist
+COPY package.json bun.lock ./
+RUN bun install --production --ignore-scripts
+EXPOSE 3000
+CMD ["bun", "run", "start"]
+```
 
 Add Docker build command.
 
@@ -472,3 +504,189 @@ docker push vvovk/hono-react:latest
 
 Turn off root and password login with ssh. Set up VPS with docker compose, nginx, cert-bot.
 Run the image with `docker compose up -d` (add `restart: unless-stopped`).
+
+## Hono RPC
+
+Export the "app type" from `server/app.ts`. We will need it to create a hono client on the web.
+
+```
+export type AppType = typeof apiRoutes
+```
+
+Notice that we need to add handlers to the `new Hono()` object itself, so that hono client could determine types correctly.
+
+```
+...
+export const expencesRoute = new Hono()
+  .get('/', (c) => {
+    return c.json({ expences: db })
+  })
+...
+```
+
+Now we need to install the `hono` package on the client.
+
+```
+bun i hono
+```
+
+And create the `web/utils/api.ts` file with hono client `api` export.
+
+```
+import { hc } from 'hono/client'
+
+import type { AppType } from '../../../server/app'
+
+const client = hc<AppType>('/')
+export const api = client.api
+```
+
+Now we can import the `api` hono client at any component and get the data we need.
+
+```
+import { api } from '@/utils'
+...
+const res = await api.v1.expences['total-spent'].$get()
+const data = await res.json()
+...
+```
+
+Let's add an alias to the `web` config, so we can access the `server` code easier.
+Update the `web/tsconfig.app.json` -> `compilerOptions`.
+
+```
+   ...
+    /* Import aliases */
+    "paths": {
+      "@/*": ["./src/*"],
+      "@server/*": ["../server/*"]
+    }
+    ...
+```
+
+Update the `web/vite.config.ts` -> `resolve`.
+
+```
+  ...
+    alias: {
+      '@': path.resolve(__dirname, './src'),
+      '@server': path.resolve(__dirname, '../server')
+    }
+    ...
+```
+
+## TanStack Query
+
+Install the library for the `web`.
+
+```
+bun add @tanstack/react-query
+```
+
+Update the `web/main.tsx`.
+
+```
+...
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+
+...
+const client = new QueryClient()
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <QueryClientProvider client={client}>
+      <App />
+    </QueryClientProvider>
+  </StrictMode>
+)
+```
+
+Update the `web/src/widgets/TotalSpent/TotalSpent.tsx`.
+
+```
+import { api } from '@/utils'
+import { useQuery } from '@tanstack/react-query'
+
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle
+} from '@/shadcn/components/ui/card'
+
+const totalSpent = async () => {
+  const res = await api.v1.expences['total-spent'].$get()
+  if (!res.ok) {
+    throw new Error('server error')
+  }
+
+  const data = await res.json()
+  return data
+}
+
+export const TotalSpent = () => {
+  const { data, error, isPending } = useQuery({
+    queryKey: ['totalSpent'],
+    queryFn: totalSpent
+  })
+
+  if (isPending) {
+    return <p>Loading...</p>
+  }
+
+  if (error) {
+    return <p>Error: {error.message}</p>
+  }
+
+  return (
+    <Card className="w-full max-w-sm">
+      <CardHeader>
+        <CardTitle>Total Spent</CardTitle>
+        <CardDescription>The total amount you have spent:</CardDescription>
+      </CardHeader>
+      <CardContent>{isPending ? '...' : data.amount}</CardContent>
+    </Card>
+  )
+}
+```
+
+## TanStack Router
+
+Install the library.
+
+```
+bun add @tanstack/react-router
+```
+
+Install vite plugin.
+
+```
+bun add -D @tanstack/router-plugin
+```
+
+Update the `vite.config.ts`.
+
+```
+...
+import { tanstackRouter } from '@tanstack/router-plugin/vite'
+...
+    // Add to plugins
+    tanstackRouter({
+      target: 'react',
+      autoCodeSplitting: true
+    })
+    ...
+```
+
+Add router according to the [manual](https://tanstack.com/router/latest/docs/installation/manual).
+
+## TanStack Form
+
+Install the library.
+
+```
+bun add @tanstack/react-form
+```
+
+Follow the [Quick Start](https://tanstack.com/form/latest/docs/framework/react/quick-start) quide.

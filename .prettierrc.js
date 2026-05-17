@@ -16,6 +16,8 @@ export default {
     // '^(.*)/components/(.*)$', // Add any folders you want to be separate
     '^s/(.*)$',
     '^c/(.*)$',
+    '^@/(.*)$',
+    '^@server/(.*)$',
     '^(.*)/(?!generated)(.*)/(.*)$', // Everything not generated
     '^(.*)/generated/(.*)$', // Everything generated
     '^[./]' // Absolute path imports
